@@ -1,0 +1,207 @@
+x-airflow-common: &airflow-common
+  build:
+    context: .
+    dockerfile: Dockerfile.airflow
+  image: advtask1-airflow:2.10.5
+  environment:
+    AIRFLOW__CORE__EXECUTOR: LocalExecutor
+    AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://${AIRFLOW_DB_USER}:${AIRFLOW_DB_PASSWORD}@postgres-airflow:5432/${AIRFLOW_DB_NAME}
+    AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+    AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "false"
+    AIRFLOW__API__AUTH_BACKENDS: "airflow.api.auth.backend.basic_auth,airflow.api.auth.backend.session"
+    AIRFLOW__WEBSERVER__SECRET_KEY: ${AIRFLOW_WEBSERVER_SECRET_KEY}
+    CLICKHOUSE_HOST: clickhouse
+    CLICKHOUSE_HTTP_PORT: 8123
+    CLICKHOUSE_NATIVE_PORT: 9000
+    CLICKHOUSE_USER: ${CLICKHOUSE_USER}
+    CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD}
+    CLICKHOUSE_DB: ${CLICKHOUSE_DB:-bronze}
+    DBT_PROFILES_DIR: /opt/airflow/dbt
+    DBT_PROJECT_DIR: /opt/airflow/dbt
+    PROJECT_DIR: /opt/airflow/project
+    TEMP_DIR: /opt/airflow/temp
+    STREAM_FRACTION: ${STREAM_FRACTION:-0.2}
+    DEMO_MODE: ${DEMO_MODE:-false}
+  volumes:
+    - ./airflow/dags:/opt/airflow/dags
+    - ./dbt:/opt/airflow/dbt
+    - ./data:/opt/airflow/project/data:ro
+    - ./manifest.yaml:/opt/airflow/project/manifest.yaml:ro
+    - ./schema_contract.yaml:/opt/airflow/project/schema_contract.yaml:ro
+    - ./tests:/opt/airflow/project/tests
+    - ./temp:/opt/airflow/temp
+  user: "${AIRFLOW_UID:-50000}:0"
+
+services:
+  clickhouse:
+    image: clickhouse/clickhouse-server:25.8.33.6
+    container_name: medallion-clickhouse
+    environment:
+      CLICKHOUSE_USER: ${CLICKHOUSE_USER}
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD}
+      CLICKHOUSE_DB: ${CLICKHOUSE_DB:-bronze}
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: 1
+    ports:
+      - "${CLICKHOUSE_HTTP_PORT:-8123}:8123"
+      - "${CLICKHOUSE_NATIVE_PORT:-9000}:9000"
+    volumes:
+      - clickhouse-data:/var/lib/clickhouse
+      - ./clickhouse/init:/docker-entrypoint-initdb.d:ro
+    ulimits:
+      nofile:
+        soft: 262144
+        hard: 262144
+    healthcheck:
+      test: ["CMD-SHELL", "clickhouse-client --user \"${CLICKHOUSE_USER}\" --password \"${CLICKHOUSE_PASSWORD}\" --query \"SELECT 1 FROM bronze.emails_stream LIMIT 0\" || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 15s
+    restart: unless-stopped
+
+  postgres-airflow:
+    image: postgres:15-alpine
+    container_name: medallion-airflow-db
+    environment:
+      POSTGRES_USER: ${AIRFLOW_DB_USER}
+      POSTGRES_PASSWORD: ${AIRFLOW_DB_PASSWORD}
+      POSTGRES_DB: ${AIRFLOW_DB_NAME}
+    volumes:
+      - postgres-airflow-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${AIRFLOW_DB_USER} -d ${AIRFLOW_DB_NAME}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  airflow-init:
+    <<: *airflow-common
+    container_name: medallion-airflow-init
+    depends_on:
+      postgres-airflow:
+        condition: service_healthy
+      clickhouse:
+        condition: service_healthy
+    entrypoint: /bin/bash
+    command:
+      - -c
+      - |
+        airflow db migrate
+        airflow users create \
+          --username "${_AIRFLOW_WWW_USER_USERNAME:-admin}" \
+          --password "${_AIRFLOW_WWW_USER_PASSWORD}" \
+          --firstname Admin \
+          --lastname User \
+          --role Admin \
+          --email admin@example.com || true
+    restart: "no"
+
+  airflow-webserver:
+    <<: *airflow-common
+    container_name: medallion-airflow-webserver
+    depends_on:
+      postgres-airflow:
+        condition: service_healthy
+      clickhouse:
+        condition: service_healthy
+      airflow-init:
+        condition: service_completed_successfully
+    command: webserver
+    ports:
+      - "${AIRFLOW_PORT:-8080}:8080"
+    healthcheck:
+      test: ["CMD-SHELL", "curl --fail http://localhost:8080/health || exit 1"]
+      interval: 10s
+      timeout: 10s
+      retries: 10
+      start_period: 20s
+    restart: unless-stopped
+
+  airflow-scheduler:
+    <<: *airflow-common
+    container_name: medallion-airflow-scheduler
+    depends_on:
+      postgres-airflow:
+        condition: service_healthy
+      clickhouse:
+        condition: service_healthy
+      airflow-init:
+        condition: service_completed_successfully
+    command: scheduler
+    healthcheck:
+      test: ["CMD-SHELL", "airflow jobs check --job-type SchedulerJob --hostname \"$${HOSTNAME}\" || exit 1"]
+      interval: 10s
+      timeout: 10s
+      retries: 10
+      start_period: 20s
+    restart: unless-stopped
+
+  nifi:
+    image: apache/nifi:2.12.0
+    container_name: medallion-nifi
+    depends_on:
+      clickhouse:
+        condition: service_healthy
+    environment:
+      SINGLE_USER_CREDENTIALS_USERNAME: ${SINGLE_USER_CREDENTIALS_USERNAME}
+      SINGLE_USER_CREDENTIALS_PASSWORD: ${SINGLE_USER_CREDENTIALS_PASSWORD}
+      NIFI_WEB_HTTPS_PORT: 8443
+      NIFI_WEB_HTTPS_HOST: 0.0.0.0
+      NIFI_WEB_PROXY_HOST: "localhost:${NIFI_WEB_HTTPS_PORT:-8443},nifi:8443,127.0.0.1:${NIFI_WEB_HTTPS_PORT:-8443}"
+      NIFI_JVM_HEAP_INIT: ${NIFI_JVM_HEAP_INIT:-1g}
+      NIFI_JVM_HEAP_MAX: ${NIFI_JVM_HEAP_MAX:-2g}
+    ports:
+      - "${NIFI_WEB_HTTPS_PORT:-8443}:8443"
+      - "${NIFI_LISTEN_HTTP_PORT:-8081}:8081"
+    volumes:
+      - nifi-conf:/opt/nifi/nifi-current/conf
+      - nifi-database:/opt/nifi/nifi-current/database_repository
+      - nifi-flowfile:/opt/nifi/nifi-current/flowfile_repository
+      - nifi-content:/opt/nifi/nifi-current/content_repository
+      - nifi-provenance:/opt/nifi/nifi-current/provenance_repository
+      - ./nifi/dead_letter:/opt/nifi/nifi-current/dead_letter
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fk https://localhost:8443/nifi-api/authentication/configuration || exit 1"]
+      interval: 10s
+      timeout: 10s
+      retries: 18
+      start_period: 45s
+    restart: unless-stopped
+
+  replayer:
+    build:
+      context: ./replayer
+      dockerfile: Dockerfile
+    image: advtask1-replayer:1.0.0
+    container_name: medallion-replayer
+    depends_on:
+      clickhouse:
+        condition: service_healthy
+      nifi:
+        condition: service_healthy
+    environment:
+      CSV_PATH: /app/data/customer_care_emails.csv
+      NIFI_INGEST_URL: http://nifi:8081/emails
+      STREAM_FRACTION: ${STREAM_FRACTION:-0.2}
+      REPLAY_RATE_EPS: ${REPLAY_RATE_EPS:-5}
+      REPLAY_MAX_EVENTS: ${REPLAY_MAX_EVENTS:-0}
+      DEMO_MODE: ${DEMO_MODE:-false}
+      REPLAY_ON_START: ${REPLAY_ON_START:-false}
+    volumes:
+      - ./data:/app/data:ro
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import requests, pathlib; assert pathlib.Path('/app/data/customer_care_emails.csv').exists()\""]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+volumes:
+  clickhouse-data:
+  postgres-airflow-data:
+  nifi-conf:
+  nifi-database:
+  nifi-flowfile:
+  nifi-content:
+  nifi-provenance:

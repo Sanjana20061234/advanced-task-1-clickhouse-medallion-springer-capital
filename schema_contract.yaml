@@ -1,0 +1,141 @@
+dataset: customer_care_emails
+version: 1.0.0
+source_format: csv
+expected_column_count: 13
+expected_columns:
+  - subject
+  - sender
+  - receiver
+  - timestamp
+  - message_body
+  - thread_id
+  - email_types
+  - email_status
+  - email_criticality
+  - product_types
+  - agent_effectivity
+  - agent_efficiency
+  - customer_satisfaction
+
+primary_key: email_key
+
+columns:
+  - name: email_key
+    type: string
+    clickhouse_type: String
+    nullable: false
+    derived: true
+    description: "SHA-256 hash of thread_id|utc_timestamp_iso|sender|md5(cleaned_body)"
+
+  - name: subject
+    type: string
+    clickhouse_type: String
+    nullable: false
+    allow_empty: false
+    description: "Email subject line"
+
+  - name: sender
+    type: string
+    clickhouse_type: String
+    nullable: false
+    allow_empty: false
+    description: "Email sender address"
+
+  - name: receiver
+    type: string
+    clickhouse_type: String
+    nullable: false
+    allow_empty: false
+    description: "Email recipient address"
+
+  - name: timestamp
+    type: string
+    clickhouse_type: "DateTime64(3, 'UTC')"
+    nullable: false
+    allow_empty: false
+    description: "Event timestamp normalized to UTC"
+
+  - name: message_body
+    type: string
+    clickhouse_type: String
+    nullable: false
+    allow_empty: false
+    description: "Body text of the customer care email"
+
+  - name: thread_id
+    type: string
+    clickhouse_type: String
+    nullable: false
+    allow_empty: false
+    description: "Customer service thread identifier"
+
+  - name: email_types
+    type: list
+    clickhouse_type: "Array(String)"
+    nullable: false
+    allowed:
+      - inquiry
+      - issue
+      - suggestion
+      - other matter
+
+  - name: email_status
+    type: string
+    clickhouse_type: String
+    nullable: false
+    allow_empty: false
+    allowed:
+      - ongoing
+      - completed
+
+  - name: email_criticality
+    type: string
+    clickhouse_type: String
+    nullable: false
+    allow_empty: false
+    allowed:
+      - low
+      - medium
+      - high
+
+  - name: product_types
+    type: list
+    clickhouse_type: "Array(String)"
+    nullable: false
+    case_insensitive_allowed:
+      - API Development
+      - API Monitoring
+      - Cloud Management
+      - IAM Service
+      - Mercury Language
+
+  - name: agent_effectivity
+    type: string
+    clickhouse_type: String
+    nullable: false
+    allow_empty: false
+    allowed:
+      - very low
+      - low
+      - medium
+      - high
+      - very high
+
+  - name: agent_efficiency
+    type: string
+    clickhouse_type: String
+    nullable: false
+    allow_empty: false
+    allowed:
+      - very low
+      - low
+      - medium
+      - high
+      - very high
+
+  - name: customer_satisfaction
+    type: float
+    clickhouse_type: Float64
+    nullable: false
+    min: -1.0
+    max: 1.0

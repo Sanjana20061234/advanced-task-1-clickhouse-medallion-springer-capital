@@ -1,0 +1,32 @@
+# Environment secrets (never commit .env)
+.env
+
+# Python caches
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+
+# Airflow runtime & logs
+airflow/logs/
+airflow/temp/
+logs/
+temp/
+
+# dbt build artifacts
+dbt/target/
+dbt/dbt_packages/
+dbt/logs/
+
+# Generated negative test fixtures
+tests/data/
+
+# NiFi dead letter runtime output (keep folder via .gitkeep)
+nifi/dead_letter/*
+!nifi/dead_letter/.gitkeep
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

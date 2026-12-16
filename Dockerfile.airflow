@@ -1,0 +1,20 @@
+FROM apache/airflow:2.10.5-python3.11
+
+# Install dbt-core + dbt-clickhouse in an isolated virtualenv so its dependencies
+# never conflict with Airflow 2.10.5 pinned constraints, then expose `dbt` on PATH.
+USER root
+RUN python -m venv /opt/dbt-venv && \
+    /opt/dbt-venv/bin/pip install --no-cache-dir \
+      "dbt-core==1.12.7" \
+      "dbt-clickhouse==1.10.3" && \
+    ln -sf /opt/dbt-venv/bin/dbt /usr/local/bin/dbt
+
+USER airflow
+
+# Pinned Python packages used inside Airflow DAG tasks
+RUN pip install --no-cache-dir \
+    "clickhouse-connect==1.13.0" \
+    "pandas==2.1.4" \
+    "pyarrow==16.1.0" \
+    "PyYAML==6.0.3" \
+    "python-dateutil==2.9.0.post0"
