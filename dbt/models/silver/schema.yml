@@ -1,0 +1,56 @@
+version: 2
+
+models:
+  - name: emails
+    description: "Cleaned, conformed, and deduplicated customer care emails (batch + stream)."
+    columns:
+      - name: email_key
+        description: "Deterministic SHA-256 primary key."
+        tests:
+          - unique
+          - not_null
+      - name: thread_id
+        tests:
+          - not_null
+      - name: sender
+        tests:
+          - not_null
+      - name: email_timestamp
+        tests:
+          - not_null
+      - name: email_status
+        tests:
+          - not_null
+          - accepted_values:
+              values: ['ongoing', 'completed']
+      - name: email_criticality
+        tests:
+          - not_null
+          - accepted_values:
+              values: ['low', 'medium', 'high']
+      - name: agent_effectivity
+        tests:
+          - not_null
+          - accepted_values:
+              values: ['very low', 'low', 'medium', 'high', 'very high']
+      - name: agent_efficiency
+        tests:
+          - not_null
+          - accepted_values:
+              values: ['very low', 'low', 'medium', 'high', 'very high']
+      - name: _source
+        tests:
+          - not_null
+          - accepted_values:
+              values: ['batch', 'stream']
+
+  - name: emails_rejected
+    description: "Quarantined records that failed silver validation rules, with reject_reason."
+    columns:
+      - name: quarantine_key
+        tests:
+          - unique
+          - not_null
+      - name: reject_reason
+        tests:
+          - not_null
