@@ -1,0 +1,27 @@
+version: 2
+
+sources:
+  - name: bronze
+    database: bronze
+    schema: bronze
+    description: "Raw ELT landing tables populated by Airflow (batch) and Apache NiFi (stream)."
+    tables:
+      - name: emails_batch
+        description: "Raw CSV rows loaded by Airflow batch DAG without business transformations."
+        columns:
+          - name: thread_id
+            tests:
+              - not_null
+          - name: _batch_id
+            tests:
+              - not_null
+      - name: emails_stream
+        description: "Raw live JSON events ingested by Apache NiFi ListenHTTP -> InvokeHTTP."
+        loaded_at_field: _ingested_at
+        freshness:
+          warn_after: {count: 60, period: minute}
+          error_after: {count: 1440, period: minute}
+        columns:
+          - name: _event_id
+            tests:
+              - not_null
