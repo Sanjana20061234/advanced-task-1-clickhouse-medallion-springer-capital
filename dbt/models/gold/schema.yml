@@ -1,0 +1,66 @@
+version: 2
+
+models:
+  - name: daily_email_volume
+    description: "Daily email volume, unique threads, and average satisfaction per ingestion source."
+    columns:
+      - name: email_date
+        tests:
+          - not_null
+      - name: _source
+        tests:
+          - not_null
+          - accepted_values:
+              values: ['batch', 'stream']
+      - name: email_count
+        tests:
+          - not_null
+
+  - name: product_satisfaction
+    description: "Customer satisfaction and status breakdown per canonical product."
+    columns:
+      - name: product
+        tests:
+          - unique
+          - not_null
+          - accepted_values:
+              values:
+                - 'API Development'
+                - 'API Monitoring'
+                - 'Cloud Management'
+                - 'IAM Service'
+                - 'Mercury Language'
+
+  - name: email_type_breakdown
+    description: "Distribution and satisfaction metrics across email types."
+    columns:
+      - name: email_type
+        tests:
+          - unique
+          - not_null
+          - accepted_values:
+              values: ['inquiry', 'issue', 'suggestion', 'other matter']
+
+  - name: thread_summary
+    description: "Thread-level rollup of email counts, duration, status, and satisfaction."
+    columns:
+      - name: thread_id
+        tests:
+          - unique
+          - not_null
+          - relationships:
+              to: ref('emails')
+              field: thread_id
+      - name: email_count
+        tests:
+          - not_null
+
+  - name: pipeline_health
+    description: "Observability table tracking row counts, latest ingested_at, and freshness lag per layer and source."
+    columns:
+      - name: layer
+        tests:
+          - not_null
+      - name: _source
+        tests:
+          - not_null
