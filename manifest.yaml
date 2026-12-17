@@ -6,7 +6,7 @@ owner: Sanjana
 source_format: csv
 source_row_count: 2259
 source_column_count: 13
-csv_checksum: 5d56efd79e36d59699679abf55e85aa6ebcb75c870dc9b4920690c470d9eb963
+csv_checksum: fbed7a96bdc62bcf1d55a5849417f631f7fbfda8d7e682583126893584e5a28b
 stream_fraction: 0.2
 primary_key: email_key
 medallion_layers:
